@@ -38,7 +38,7 @@ func (s *InventoryStore) CreateSite(ctx context.Context, site domain.Site) (doma
 }
 
 func (s *InventoryStore) ListSites(ctx context.Context, orgID uuid.UUID, filter domain.SiteFilter) ([]domain.Site, error) {
-	var out []domain.Site
+	out := []domain.Site{}
 	err := s.db.WithTenantTx(ctx, orgID, func(ctx context.Context, tx pgx.Tx) error {
 		query := `SELECT id, org_id, name,
 		                 ST_X(location::geometry) AS lon,
