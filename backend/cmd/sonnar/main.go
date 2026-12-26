@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -69,10 +70,20 @@ func runAPI() {
 	invSvc := service.NewInventoryService(invStore)
 	sitesHandler := handler.NewSitesHandler(invSvc)
 
-	ops := handler.NewOpsHandler(cfg.Env, cfg.Version, pool.Pool.Ping)
+	salesStore := store.NewSalesStore(pool)
+	salesSvc := service.NewSalesService(salesStore)
+	salesHandler := handler.NewSalesHandler(salesSvc)
+
+	opsHandler := handler.NewOpsHandler(cfg.Env, cfg.Version, pool.Pool.Ping)
+	r := handler.NewRouter(pool, opsHandler, authHandler, sitesHandler, salesHandler, authSvc)
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+
+	logger.Info("starting sonnar api", "addr", cfg.HTTPAddr, "env", cfg.Env, "version", cfg.Version)
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           handler.NewRouter(ops, authHandler, sitesHandler, authSvc),
+		Handler:           r,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errCh := make(chan error, 1)

@@ -41,7 +41,18 @@ func TestAuthLifecycleAndTenantIsolation(t *testing.T) {
 	invSvc := service.NewInventoryService(invStore)
 	sitesHandler := handler.NewSitesHandler(invSvc)
 
-	srv := httptest.NewServer(handler.NewRouter(ops, handler.NewAuthHandler(authSvc), sitesHandler, authSvc))
+	salesStore := store.NewSalesStore(pool)
+	salesSvc := service.NewSalesService(salesStore)
+	salesHandler := handler.NewSalesHandler(salesSvc)
+
+	srv := httptest.NewServer(handler.NewRouter(
+		pool,
+		ops,
+		handler.NewAuthHandler(authSvc),
+		sitesHandler,
+		salesHandler,
+		authSvc,
+	))
 	defer srv.Close()
 
 	email := "dir-" + uuid.NewString()[:8] + "@sonnar.test"

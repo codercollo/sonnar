@@ -3,14 +3,17 @@ package handler
 import (
 	"net/http"
 
+	"github.com/codercollo/sonnar/backend/internal/db"
 	"github.com/codercollo/sonnar/backend/internal/middleware"
 	"github.com/go-chi/chi/v5"
 )
 
 func NewRouter(
+	pool *db.Pool,
 	ops *OpsHandler,
 	auth *AuthHandler,
 	sites *SitesHandler,
+	sales *SalesHandler,
 	sessions middleware.SessionLookup,
 ) http.Handler {
 	r := chi.NewRouter()
@@ -62,10 +65,25 @@ func NewRouter(
 			fr.With(middleware.RequirePermission("sites:write", onAuthErr)).Patch("/{id}", sites.UpdateFace)
 		})
 
+		api.Route("/clients", func(cr chi.Router) {
+			cr.Use(middleware.RequireAuth(sessions, onAuthErr))
+			cr.With(middleware.RequirePermission("bookings:read", onAuthErr)).Get("/", sales.ListClients)
+			cr.With(middleware.RequirePermission("bookings:write", onAuthErr)).Post("/", sales.CreateClient)
+		})
+
+		api.Route("/bookings", func(br chi.Router) {
+			br.Use(middleware.RequireAuth(sessions, onAuthErr))
+			br.With(middleware.RequirePermission("bookings:read", onAuthErr)).Get("/", sales.ListBookings)
+			br.With(middleware.RequirePermission("bookings:write", onAuthErr)).Post("/", sales.CreateBooking)
+			br.With(middleware.RequirePermission("bookings:write", onAuthErr)).Post("/{id}/confirm", sales.ConfirmBooking)
+			br.With(middleware.RequirePermission("bookings:write", onAuthErr)).Post("/{id}/cancel", sales.CancelBooking)
+			br.With(middleware.RequirePermission("proofs:write", onAuthErr)).Post("/{id}/proofs", sales.SubmitProof)
+		})
+
 		api.With(
 			middleware.RequireAuth(sessions, onAuthErr),
-			middleware.RequirePermission("sites:write", onAuthErr),
-		).Post("/imports/sites", sites.ImportSites)
+			middleware.RequirePermission("bookings:read", onAuthErr),
+		).Get("/faces/{id}/availability", sales.Availability)
 	})
 
 	return r

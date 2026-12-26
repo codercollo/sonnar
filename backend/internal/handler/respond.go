@@ -40,6 +40,8 @@ func MapDomainError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusNotFound, "not_found", "resource not found", nil)
 	case errors.Is(err, domain.ErrFaceUnavailable):
 		WriteError(w, http.StatusConflict, "face_unavailable", "face is not available for the requested dates", nil)
+	case errors.Is(err, domain.ErrBookingConflict), errors.Is(err, domain.ErrFaceUnavailable):
+		WriteError(w, http.StatusConflict, "face_unavailable", "face is not available for the requested dates", nil)
 	case errors.Is(err, domain.ErrConflict):
 		WriteError(w, http.StatusConflict, "conflict", "resource conflict", nil)
 	case errors.Is(err, domain.ErrValidation):
