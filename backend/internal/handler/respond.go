@@ -44,8 +44,14 @@ func MapDomainError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusConflict, "conflict", "resource conflict", nil)
 	case errors.Is(err, domain.ErrValidation):
 		WriteError(w, http.StatusUnprocessableEntity, "validation_failed", "validation failed", nil)
+	case errors.Is(err, domain.ErrInvalidCredentials), errors.Is(err, domain.ErrTokenInvalid):
+		WriteError(w, http.StatusUnauthorized, "unauthorized", "invalid or expired credentials", nil)
 	case errors.Is(err, domain.ErrUnauthorized):
 		WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required", nil)
+	case errors.Is(err, domain.ErrAccountInactive):
+		WriteError(w, http.StatusForbidden, "account_inactive", "account is not activated", nil)
+	case errors.Is(err, domain.ErrAccountDisabled):
+		WriteError(w, http.StatusForbidden, "account_disabled", "account is disabled", nil)
 	case errors.Is(err, domain.ErrForbidden):
 		WriteError(w, http.StatusForbidden, "forbidden", "permission denied", nil)
 	default:

@@ -1,7 +1,9 @@
 - Milestone: M1 Foundation
-- Status: PENDING_VERIFICATION (files generated; live DB/Go/CURL checks not run in-session)
-- Files generated/mapped: 32 M1 files per project-structure.txt (no M2+ files added; worker stubbed)
-- Dependencies: chi/v5, pgx/v5 (pending local go mod tidy)
-- DB & RLS: Migrations 001–006 include composite (org_id, id) FKs, organizations RLS on id, FORCE RLS on tenant tables, sonnar_app NOBYPASSRLS, and no_double_booking GIST constraint
+- Status: GREEN_FLAG (verified locally; pushed to origin/main @ 42ffe39)
+- Files generated/mapped: 32 M1 files per project-structure.txt (no M2+ files added; worker stubbed; repo has 40 tracked files including docs/specs, results.txt, and context.md)
+- Dependencies: chi/v5, pgx/v5, google/uuid (go mod tidy completed; gofmt -l . and go vet ./... clean; go test -race -v ./... exits 0 with no \*\_test.go files yet)
+- Config & Healthcheck: APP_ENV normalized to dev/staging/prod; GET /api/v1/healthcheck returns Alex Edwards system_info (environment, version) and DB ping status
+- DB & RLS: Migrations 001–006 applied on PostgreSQL 16 + PostGIS (deploy-db-1); seeded org_a and org_b idempotently; sonnar_app (rolsuper=f, rolbypassrls=f) verified with SET ROLE (empty app.org_id -> 0 rows, org_a -> 1 row); composite (org_id, id) FKs, FORCE RLS, and no_double_booking GIST constraint in schema
 - Endpoints: GET /api/v1/healthcheck only
-- Command outputs: None executed in this environment
+- Command outputs: docker compose up/ps/pg_isready, make migrate/seed, gofmt/vet/test, curl healthcheck (200 OK), psql RLS check, git init/add/commit/push
+- Remaining caveats: Raw SQL runner lacks migration-version tracking (re-running up hits 42P07 on existing tables); no_double_booking overlap rejection still needs a negative test in M2+

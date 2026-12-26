@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/codercollo/sonnar/backend/internal/auth"
 	"github.com/codercollo/sonnar/backend/internal/config"
 	"github.com/codercollo/sonnar/backend/internal/db"
 	"github.com/codercollo/sonnar/backend/internal/handler"
@@ -59,13 +60,14 @@ func runAPI() {
 	}
 	defer pool.Close()
 
+	authSvc := auth.NewService(pool)
+	authHandler := handler.NewAuthHandler(authSvc)
 	ops := handler.NewOpsHandler(cfg.Env, cfg.Version, pool.Pool.Ping)
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           handler.NewRouter(ops),
+		Handler:           handler.NewRouter(ops, authHandler, authSvc),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
 
