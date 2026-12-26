@@ -19,7 +19,7 @@ type noopInventoryRepo struct{}
 func (noopInventoryRepo) CreateSite(context.Context, domain.Site) (domain.Site, error) {
 	return domain.Site{}, nil
 }
-func (noopInventoryRepo) ListSites(context.Context, uuid.UUID) ([]domain.Site, error) {
+func (noopInventoryRepo) ListSites(context.Context, uuid.UUID, domain.SiteFilter) ([]domain.Site, error) {
 	return nil, nil
 }
 func (noopInventoryRepo) GetSite(context.Context, uuid.UUID, uuid.UUID) (domain.Site, error) {

@@ -16,7 +16,7 @@ import (
 
 type InventoryRepo interface {
 	CreateSite(ctx context.Context, site domain.Site) (domain.Site, error)
-	ListSites(ctx context.Context, orgID uuid.UUID) ([]domain.Site, error)
+	ListSites(ctx context.Context, orgID uuid.UUID, filter domain.SiteFilter) ([]domain.Site, error)
 	GetSite(ctx context.Context, orgID, siteID uuid.UUID) (domain.Site, error)
 	UpdateSite(ctx context.Context, orgID, siteID uuid.UUID, version int, name string, lon, lat float64, address *string) (domain.Site, error)
 	ArchiveSite(ctx context.Context, orgID, siteID uuid.UUID) error
@@ -56,12 +56,18 @@ func (s *InventoryService) CreateSite(ctx context.Context, orgID uuid.UUID, in C
 	})
 }
 
-func (s *InventoryService) ListSites(ctx context.Context, orgID uuid.UUID) ([]domain.Site, error) {
-	return s.repo.ListSites(ctx, orgID)
+type SiteFilter struct {
+	BBoxMinLon *float64
+	BBoxMinLat *float64
+	BBoxMaxLon *float64
+	BBoxMaxLat *float64
+	NearLon    *float64
+	NearLat    *float64
+	RadiusM    *float64
 }
 
-func (s *InventoryService) GetSite(ctx context.Context, orgID, siteID uuid.UUID) (domain.Site, error) {
-	return s.repo.GetSite(ctx, orgID, siteID)
+func (s *InventoryService) ListSites(ctx context.Context, orgID uuid.UUID, filter domain.SiteFilter) ([]domain.Site, error) {
+	return s.repo.ListSites(ctx, orgID, filter)
 }
 
 type UpdateSiteInput struct {
@@ -70,6 +76,13 @@ type UpdateSiteInput struct {
 	Longitude *float64
 	Latitude  *float64
 	Address   *string
+}
+
+func (s *InventoryService) GetSite(ctx context.Context, orgID, siteID uuid.UUID) (domain.Site, error) {
+	if orgID == uuid.Nil || siteID == uuid.Nil {
+		return domain.Site{}, domain.ErrValidation
+	}
+	return s.repo.GetSite(ctx, orgID, siteID)
 }
 
 func (s *InventoryService) UpdateSite(ctx context.Context, orgID, siteID uuid.UUID, in UpdateSiteInput) (domain.Site, error) {

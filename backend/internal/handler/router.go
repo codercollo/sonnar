@@ -47,21 +47,25 @@ func NewRouter(
 
 		api.Route("/sites", func(sr chi.Router) {
 			sr.Use(middleware.RequireAuth(sessions, onAuthErr))
-			sr.Get("/", sites.ListSites)
-			sr.Post("/", sites.CreateSite)
-			sr.Get("/{id}", sites.GetSite)
-			sr.Patch("/{id}", sites.UpdateSite)
-			sr.Delete("/{id}", sites.DeleteSite)
-			sr.Get("/{id}/faces", sites.ListFaces)
-			sr.Post("/{id}/faces", sites.CreateFace)
+
+			sr.With(middleware.RequirePermission("sites:read", onAuthErr)).Get("/", sites.ListSites)
+			sr.With(middleware.RequirePermission("sites:write", onAuthErr)).Post("/", sites.CreateSite)
+			sr.With(middleware.RequirePermission("sites:read", onAuthErr)).Get("/{id}", sites.GetSite)
+			sr.With(middleware.RequirePermission("sites:write", onAuthErr)).Patch("/{id}", sites.UpdateSite)
+			sr.With(middleware.RequirePermission("sites:write", onAuthErr)).Delete("/{id}", sites.DeleteSite)
+			sr.With(middleware.RequirePermission("sites:read", onAuthErr)).Get("/{id}/faces", sites.ListFaces)
+			sr.With(middleware.RequirePermission("sites:write", onAuthErr)).Post("/{id}/faces", sites.CreateFace)
 		})
 
 		api.Route("/faces", func(fr chi.Router) {
 			fr.Use(middleware.RequireAuth(sessions, onAuthErr))
-			fr.Patch("/{id}", sites.UpdateFace)
+			fr.With(middleware.RequirePermission("sites:write", onAuthErr)).Patch("/{id}", sites.UpdateFace)
 		})
 
-		api.With(middleware.RequireAuth(sessions, onAuthErr)).Post("/imports/sites", sites.ImportSites)
+		api.With(
+			middleware.RequireAuth(sessions, onAuthErr),
+			middleware.RequirePermission("sites:write", onAuthErr),
+		).Post("/imports/sites", sites.ImportSites)
 	})
 
 	return r

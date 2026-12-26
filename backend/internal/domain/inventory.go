@@ -30,6 +30,16 @@ type Site struct {
 	ArchivedAt *time.Time
 }
 
+type SiteFilter struct {
+	BBoxMinLon *float64
+	BBoxMinLat *float64
+	BBoxMaxLon *float64
+	BBoxMaxLat *float64
+	NearLon    *float64
+	NearLat    *float64
+	RadiusM    *float64
+}
+
 type Face struct {
 	ID                 uuid.UUID
 	OrgID              uuid.UUID

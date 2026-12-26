@@ -37,18 +37,32 @@ func (s *InventoryStore) CreateSite(ctx context.Context, site domain.Site) (doma
 	return site, nil
 }
 
-func (s *InventoryStore) ListSites(ctx context.Context, orgID uuid.UUID) ([]domain.Site, error) {
+func (s *InventoryStore) ListSites(ctx context.Context, orgID uuid.UUID, filter domain.SiteFilter) ([]domain.Site, error) {
 	var out []domain.Site
 	err := s.db.WithTenantTx(ctx, orgID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx,
-			`SELECT id, org_id, name,
-			        ST_X(location::geometry) AS lon,
-			        ST_Y(location::geometry) AS lat,
-			        address, version, created_at, archived_at
-			 FROM sites
-			 WHERE archived_at IS NULL
-			 ORDER BY created_at DESC`,
-		)
+		query := `SELECT id, org_id, name,
+		                 ST_X(location::geometry) AS lon,
+		                 ST_Y(location::geometry) AS lat,
+		                 address, version, created_at, archived_at
+		          FROM sites
+		          WHERE archived_at IS NULL`
+		var args []any
+		argIdx := 1
+
+		if filter.BBoxMinLon != nil {
+			query += fmt.Sprintf(` AND ST_Intersects(location::geometry, ST_MakeEnvelope($%d, $%d, $%d, $%d, 4326))`, argIdx, argIdx+1, argIdx+2, argIdx+3)
+			args = append(args, *filter.BBoxMinLon, *filter.BBoxMinLat, *filter.BBoxMaxLon, *filter.BBoxMaxLat)
+			argIdx += 4
+		}
+		if filter.NearLon != nil {
+			query += fmt.Sprintf(` AND ST_DWithin(location, ST_SetSRID(ST_MakePoint($%d, $%d), 4326)::geography, $%d)`, argIdx, argIdx+1, argIdx+2)
+			args = append(args, *filter.NearLon, *filter.NearLat, *filter.RadiusM)
+			argIdx += 3
+		}
+
+		query += ` ORDER BY created_at DESC, id ASC`
+
+		rows, err := tx.Query(ctx, query, args...)
 		if err != nil {
 			return err
 		}

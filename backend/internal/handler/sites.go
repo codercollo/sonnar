@@ -3,6 +3,8 @@ package handler
 import (
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/codercollo/sonnar/backend/internal/domain"
@@ -54,12 +56,53 @@ func (h *SitesHandler) ListSites(w http.ResponseWriter, r *http.Request) {
 		MapDomainError(w, domain.ErrUnauthorized)
 		return
 	}
-	sites, err := h.svc.ListSites(r.Context(), orgID)
+	q := r.URL.Query()
+	var filter domain.SiteFilter
+
+	if bbox := strings.TrimSpace(q.Get("bbox")); bbox != "" {
+		parts := strings.Split(bbox, ",")
+		if len(parts) != 4 {
+			MapDomainError(w, domain.ErrValidation)
+			return
+		}
+		vals := make([]float64, 4)
+		for i, p := range parts {
+			v, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
+			if err != nil {
+				MapDomainError(w, domain.ErrValidation)
+				return
+			}
+			vals[i] = v
+		}
+		if vals[0] < -180 || vals[2] > 180 || vals[1] < -90 || vals[3] > 90 || vals[0] >= vals[2] || vals[1] >= vals[3] {
+			MapDomainError(w, domain.ErrValidation)
+			return
+		}
+		filter.BBoxMinLon, filter.BBoxMinLat, filter.BBoxMaxLon, filter.BBoxMaxLat = &vals[0], &vals[1], &vals[2], &vals[3]
+	}
+
+	latStr, lonStr, radStr := q.Get("lat"), q.Get("lon"), q.Get("radius_m")
+	if latStr != "" || lonStr != "" || radStr != "" {
+		if latStr == "" || lonStr == "" || radStr == "" {
+			MapDomainError(w, domain.ErrValidation)
+			return
+		}
+		lat, err1 := strconv.ParseFloat(latStr, 64)
+		lon, err2 := strconv.ParseFloat(lonStr, 64)
+		rad, err3 := strconv.ParseFloat(radStr, 64)
+		if err1 != nil || err2 != nil || err3 != nil || lat < -90 || lat > 90 || lon < -180 || lon > 180 || rad <= 0 {
+			MapDomainError(w, domain.ErrValidation)
+			return
+		}
+		filter.NearLat, filter.NearLon, filter.RadiusM = &lat, &lon, &rad
+	}
+
+	sites, err := h.svc.ListSites(r.Context(), orgID, filter)
 	if err != nil {
 		MapDomainError(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"items": sites})
+	WriteJSON(w, http.StatusOK, map[string]any{"sites": sites})
 }
 
 func (h *SitesHandler) GetSite(w http.ResponseWriter, r *http.Request) {
