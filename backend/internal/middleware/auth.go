@@ -78,3 +78,35 @@ func RequireRole(roles ...domain.Role) func(http.Handler) http.Handler {
 		})
 	}
 }
+
+func RequirePermission(perm string, onErr func(http.ResponseWriter, *http.Request, error)) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			role, ok := domain.RoleFromContext(r.Context())
+			if !ok {
+				onErr(w, r, domain.ErrUnauthorized)
+				return
+			}
+			if !hasPermission(role, perm) {
+				onErr(w, r, domain.ErrForbidden)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func hasPermission(role domain.Role, perm string) bool {
+	switch role {
+	case domain.RoleDirector:
+		return true
+	case domain.RoleOperations:
+		return perm == "sites:read" || perm == "sites:write" || perm == "proofs:approve"
+	case domain.RoleSales:
+		return perm == "sites:read" || perm == "bookings:read" || perm == "bookings:write" || perm == "proposals:write"
+	case domain.RoleFieldCrew:
+		return perm == "sites:read" || perm == "proofs:write"
+	default:
+		return false
+	}
+}
