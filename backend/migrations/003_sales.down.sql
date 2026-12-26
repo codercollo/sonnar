@@ -1,0 +1,7 @@
+DROP TABLE IF EXISTS proofs;
+DROP TABLE IF EXISTS bookings;
+DROP TABLE IF EXISTS proposal_items;
+DROP TABLE IF EXISTS proposals;
+DROP TABLE IF EXISTS clients;
+DROP TYPE IF EXISTS proof_status;
+DROP TYPE IF EXISTS booking_status;

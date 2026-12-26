@@ -1,0 +1,9 @@
+DROP TABLE IF EXISTS payment_events;
+DROP TABLE IF EXISTS payment_attempts;
+DROP TABLE IF EXISTS invoice_lines;
+DROP TABLE IF EXISTS invoices;
+DROP TABLE IF EXISTS subscriptions;
+DROP TYPE IF EXISTS attempt_status;
+DROP TYPE IF EXISTS price_tier;
+DROP TYPE IF EXISTS invoice_status;
+DROP TYPE IF EXISTS subscription_status;

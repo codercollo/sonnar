@@ -1,0 +1,11 @@
+.git
+.env
+**/*_test.go
+frontend
+.git
+.github
+frontend
+**/node_modules
+**/.nuxt
+**/.output
+*.env

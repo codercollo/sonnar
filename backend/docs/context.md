@@ -1,0 +1,7 @@
+- Milestone: M1 Foundation
+- Status: PENDING_VERIFICATION (files generated; live DB/Go/CURL checks not run in-session)
+- Files generated/mapped: 32 M1 files per project-structure.txt (no M2+ files added; worker stubbed)
+- Dependencies: chi/v5, pgx/v5 (pending local go mod tidy)
+- DB & RLS: Migrations 001–006 include composite (org_id, id) FKs, organizations RLS on id, FORCE RLS on tenant tables, sonnar_app NOBYPASSRLS, and no_double_booking GIST constraint
+- Endpoints: GET /api/v1/healthcheck only
+- Command outputs: None executed in this environment

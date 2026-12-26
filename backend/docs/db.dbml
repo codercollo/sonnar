@@ -1,0 +1,390 @@
+// Sonnar: billboards and wall wraps. PostgreSQL 16 + PostGIS.
+// Money is whole shillings. Timestamps are UTC. Booking dates are Africa/Nairobi.
+// Row-level security, partial indexes, check and exclusion constraints cannot be
+// written in DBML. They are in system-design.md, section "Constraints and RLS".
+// dbml2sql quotes the PostGIS type: remove the quotes around geography(...) in exports.
+
+Project sonnar {
+  database_type: 'PostgreSQL'
+}
+
+Enum user_role {
+  director
+  sales
+  operations
+  field_crew
+}
+
+Enum token_purpose {
+  activation
+  password_reset
+}
+
+Enum face_type {
+  billboard
+  wall_wrap
+}
+
+Enum booking_status {
+  held
+  confirmed
+  cancelled
+  expired
+}
+
+Enum proof_status {
+  pending
+  approved
+  rejected
+}
+
+Enum subscription_status {
+  trial
+  active
+  grace
+  read_only
+}
+
+Enum invoice_status {
+  open
+  paid
+  void
+}
+
+Enum price_tier {
+  small
+  mid
+  large
+}
+
+Enum attempt_status {
+  created
+  queued
+  success
+  failed
+  unknown
+}
+
+// ---------- Identity ----------
+
+Table organizations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name text [not null]
+  billing_email text [not null]
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table users {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null, ref: > organizations.id]
+  email text [not null, unique, note: 'stored lowercase']
+  name text [not null]
+  password_hash text [not null, note: 'Argon2id']
+  role user_role [not null]
+  activated_at timestamptz
+  disabled_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (org_id, id) [unique]
+  }
+}
+
+Table permissions {
+  role user_role [not null]
+  permission text [not null, note: 'for example bookings:write']
+
+  indexes {
+    (role, permission) [pk]
+  }
+}
+
+Table invitations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null, ref: > organizations.id]
+  email text [not null]
+  role user_role [not null]
+  token_hash bytea [not null, unique]
+  expires_at timestamptz [not null]
+  accepted_at timestamptz
+}
+
+Table tokens {
+  hash bytea [pk]
+  org_id uuid [not null]
+  user_id uuid [not null]
+  purpose token_purpose [not null]
+  expires_at timestamptz [not null]
+  used_at timestamptz
+}
+
+Table sessions {
+  hash bytea [pk]
+  org_id uuid [not null]
+  user_id uuid [not null]
+  expires_at timestamptz [not null]
+  created_at timestamptz [not null, default: `now()`]
+}
+
+// ---------- Inventory ----------
+
+Table sites {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null, ref: > organizations.id]
+  name text [not null]
+  location "geography(Point,4326)" [not null]
+  address text
+  version int [not null, default: 1]
+  created_at timestamptz [not null, default: `now()`]
+  archived_at timestamptz
+
+  indexes {
+    (org_id, id) [unique]
+    location [type: gist]
+  }
+}
+
+Table faces {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null]
+  site_id uuid [not null]
+  code text [not null]
+  type face_type [not null]
+  facing text
+  width_m numeric(6,2) [not null]
+  height_m numeric(6,2) [not null]
+  illumination text
+  rate_kes bigint [not null, note: 'monthly media rental']
+  monthly_impressions bigint
+  impressions_source text
+  impressions_date date
+  version int [not null, default: 1]
+  created_at timestamptz [not null, default: `now()`]
+  archived_at timestamptz
+
+  indexes {
+    (org_id, id) [unique]
+    (org_id, code) [unique]
+    (org_id, site_id)
+  }
+}
+
+// ---------- Sales ----------
+
+Table clients {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null, ref: > organizations.id]
+  name text [not null]
+  phone text
+  email text
+
+  indexes {
+    (org_id, id) [unique]
+    (org_id, name) [unique]
+  }
+}
+
+Table proposals {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null, ref: > organizations.id]
+  client_id uuid [not null]
+  slug text [not null, unique, note: '128+ random bits']
+  period daterange [not null]
+  created_by uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+  revoked_at timestamptz
+
+  indexes {
+    (org_id, id) [unique]
+  }
+}
+
+Table proposal_items {
+  org_id uuid [not null]
+  proposal_id uuid [not null]
+  face_id uuid [not null]
+  media_kes bigint [not null]
+  production_kes bigint [not null, default: 0]
+  other_kes bigint [not null, default: 0]
+  snapshot jsonb [not null, note: 'face details, impressions, CPM and proof count, frozen']
+
+  indexes {
+    (proposal_id, face_id) [pk]
+  }
+}
+
+Table bookings {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null, ref: > organizations.id]
+  face_id uuid [not null]
+  client_id uuid [not null]
+  proposal_id uuid
+  status booking_status [not null]
+  period daterange [not null, note: 'half open: [start, end)']
+  hold_expires_at timestamptz
+  amount_kes bigint [not null]
+  created_by uuid [not null]
+  version int [not null, default: 1]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (org_id, id) [unique]
+    (org_id, face_id)
+    (org_id, status, hold_expires_at)
+  }
+}
+
+Table proofs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null, ref: > organizations.id]
+  booking_id uuid [not null]
+  face_id uuid [not null]
+  client_uuid uuid [not null, note: 'made on the phone, makes upload idempotent']
+  object_key text [not null]
+  captured_at timestamptz [not null]
+  uploaded_at timestamptz [not null, default: `now()`]
+  position "geography(Point,4326)" [not null]
+  accuracy_m numeric(8,2) [not null]
+  distance_m numeric(10,2) [not null]
+  flagged boolean [not null, default: false]
+  status proof_status [not null, default: 'pending']
+  submitted_by uuid [not null]
+  reviewed_by uuid
+  reviewed_at timestamptz
+  version int [not null, default: 1]
+
+  indexes {
+    (org_id, client_uuid) [unique]
+    (org_id, status)
+    (org_id, face_id, captured_at)
+  }
+}
+
+// ---------- Billing ----------
+
+Table subscriptions {
+  org_id uuid [pk, ref: - organizations.id]
+  status subscription_status [not null, default: 'trial']
+  trial_ends_at timestamptz [not null]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table invoices {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null, ref: > organizations.id]
+  period_month date [not null, note: 'first day of the billed month']
+  tier price_tier [not null]
+  rate_kes bigint [not null]
+  floor_kes bigint [not null]
+  cap_kes bigint [note: 'null means no cap']
+  face_count int [not null]
+  amount_kes bigint [not null]
+  status invoice_status [not null, default: 'open']
+  due_date date [not null]
+  created_at timestamptz [not null, default: `now()`]
+  paid_at timestamptz
+
+  indexes {
+    (org_id, id) [unique]
+  }
+}
+
+Table invoice_lines {
+  org_id uuid [not null]
+  invoice_id uuid [not null]
+  face_id uuid [not null]
+  face_code text [not null, note: 'snapshot']
+  active_days int [not null]
+  had_booking boolean [not null]
+  had_proof boolean [not null]
+
+  indexes {
+    (invoice_id, face_id) [pk]
+  }
+}
+
+Table payment_attempts {
+  id uuid [pk, default: `gen_random_uuid()`, note: 'sent as external_reference']
+  org_id uuid [not null]
+  invoice_id uuid [not null]
+  idempotency_key text [not null]
+  phone text [not null, note: 'masked in logs and tools']
+  amount_kes bigint [not null]
+  status attempt_status [not null, default: 'created']
+  provider_reference text
+  created_at timestamptz [not null, default: `now()`]
+  resolved_at timestamptz
+
+  indexes {
+    (org_id, id) [unique]
+    (org_id, idempotency_key) [unique]
+    (org_id, invoice_id, created_at)
+  }
+}
+
+Table payment_events {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [note: 'null when the reference is unknown']
+  attempt_id uuid
+  body_hash bytea [not null, unique, note: 'repeat callbacks change nothing']
+  payload jsonb [not null]
+  received_at timestamptz [not null, default: `now()`]
+}
+
+// ---------- Operations ----------
+
+Table jobs {
+  id bigserial [pk]
+  org_id uuid [note: 'worker sets this before touching tenant data']
+  kind text [not null]
+  payload jsonb [not null]
+  unique_key text [unique, note: 'stops a schedule queuing twice']
+  run_at timestamptz [not null, default: `now()`]
+  attempts int [not null, default: 0]
+  max_attempts int [not null, default: 5]
+  locked_at timestamptz
+  done_at timestamptz
+  failed_at timestamptz
+  last_error text
+
+  indexes {
+    run_at
+  }
+}
+
+Table audit_log {
+  id bigserial [pk]
+  org_id uuid [not null]
+  user_id uuid [note: 'null for the system or platform tools']
+  action text [not null]
+  entity text [not null]
+  entity_id uuid
+  detail jsonb
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (org_id, created_at)
+  }
+}
+
+// ---------- References that include org_id ----------
+// Foreign key checks skip row-level security, so org_id is part of each key.
+
+Ref: tokens.(org_id, user_id) > users.(org_id, id)
+Ref: sessions.(org_id, user_id) > users.(org_id, id)
+Ref: faces.(org_id, site_id) > sites.(org_id, id)
+Ref: proposals.(org_id, client_id) > clients.(org_id, id)
+Ref: proposals.(org_id, created_by) > users.(org_id, id)
+Ref: proposal_items.(org_id, proposal_id) > proposals.(org_id, id)
+Ref: proposal_items.(org_id, face_id) > faces.(org_id, id)
+Ref: bookings.(org_id, face_id) > faces.(org_id, id)
+Ref: bookings.(org_id, client_id) > clients.(org_id, id)
+Ref: bookings.(org_id, proposal_id) > proposals.(org_id, id)
+Ref: bookings.(org_id, created_by) > users.(org_id, id)
+Ref: proofs.(org_id, booking_id) > bookings.(org_id, id)
+Ref: proofs.(org_id, face_id) > faces.(org_id, id)
+Ref: proofs.(org_id, submitted_by) > users.(org_id, id)
+Ref: proofs.(org_id, reviewed_by) > users.(org_id, id)
+Ref: invoice_lines.(org_id, invoice_id) > invoices.(org_id, id)
+Ref: invoice_lines.(org_id, face_id) > faces.(org_id, id)
+Ref: payment_attempts.(org_id, invoice_id) > invoices.(org_id, id)

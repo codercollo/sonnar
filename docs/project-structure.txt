@@ -1,0 +1,202 @@
+sonnar/  (Go API + Nuxt 4 monolith, n-tier; billboards and wall wraps)  [132 files]
+├── .github/
+│   └── workflows/
+│       ├── ci.yml                                      M1  # go vet, test, build; frontend lint, type check, build
+│       └── deploy.yml                                  M7  # publish images, deploy to the VPS over SSH
+├── api/
+│   └── openapi.yaml                                    M2  # API contract; grows with M3 and M4
+├── backend/
+│   ├── cmd/
+│   │   ├── sonnar/
+│   │   │   └── main.go                                 M1  # subcommands: api, worker, migrate, seed
+│   │   └── billing/
+│   │       └── main.go                                 M4  # mock, seed, invoice, callback, inspect, replay, reconcile
+│   ├── internal/
+│   │   ├── config/
+│   │   │   └── config.go                               M1  # env validation, trial and price tiers
+│   │   ├── db/
+│   │   │   ├── db.go                                   M1  # pool, tenant transaction (SET LOCAL)
+│   │   │   └── seed.go                                 M1  # mock data
+│   │   ├── domain/
+│   │   │   ├── types.go                                M2
+│   │   │   ├── errors.go                               M1
+│   │   │   └── cpm.go                                  M3
+│   │   ├── handler/
+│   │   │   ├── router.go                               M1
+│   │   │   ├── middleware.go                           M2  # request id, rate limit, auth, tenant
+│   │   │   ├── respond.go                              M1  # decode, validate, JSON errors
+│   │   │   ├── ops.go                                  M1  # health, metrics
+│   │   │   ├── auth.go                                 M2
+│   │   │   ├── sites.go                                M2  # sites, faces, import
+│   │   │   ├── bookings.go                             M3  # availability, bookings, dashboard, export
+│   │   │   ├── proposals.go                            M3  # includes the shared link
+│   │   │   ├── proofs.go                               M3  # includes uploads
+│   │   │   ├── billing.go                              M4  # invoices, export, payments, webhook
+│   │   │   └── tenant_test.go                          M2
+│   │   ├── service/
+│   │   │   ├── auth.go                                 M2
+│   │   │   ├── inventory.go                            M2  # includes import
+│   │   │   ├── booking.go                              M3  # includes availability
+│   │   │   ├── proposal.go                             M3
+│   │   │   ├── proof.go                                M3
+│   │   │   ├── billing.go                              M4  # trial, tiers, invoicing
+│   │   │   ├── auth_test.go                            M2
+│   │   │   ├── inventory_test.go                       M2
+│   │   │   ├── booking_test.go                         M3  # includes the booking race
+│   │   │   ├── proposal_test.go                        M3  # includes CPM
+│   │   │   ├── proof_test.go                           M3
+│   │   │   └── billing_test.go                         M4  # every payment scenario
+│   │   ├── store/
+│   │   │   ├── auth.go                                 M2  # organizations, users, sessions, tokens
+│   │   │   ├── inventory.go                            M2  # sites, faces
+│   │   │   ├── booking.go                              M3  # clients, bookings, dashboard reads
+│   │   │   ├── proposal.go                             M3
+│   │   │   ├── proof.go                                M3
+│   │   │   ├── billing.go                              M4  # subscriptions, invoices, payments
+│   │   │   └── ops.go                                  M2  # jobs, audit log
+│   │   ├── integration/
+│   │   │   ├── email.go                                M2
+│   │   │   ├── storage.go                              M3
+│   │   │   └── payhero.go                              M4
+│   │   ├── worker/
+│   │   │   ├── worker.go                               M2  # claim, retry, schedules, shutdown
+│   │   │   ├── jobs.go                                 M2  # email; hold reminders and expiry in M3
+│   │   │   └── billing.go                              M4  # trial reminders, invoicing, verify, reconcile
+│   │   ├── mockpay/
+│   │   │   └── mockpay.go                              M4  # fake PayHero scenarios
+│   │   ├── devtools/
+│   │   │   ├── devtools.go                             M4  # /dev routes (build tag: dev)
+│   │   │   └── off.go                                  M4  # no-op in production (tag: !dev)
+│   │   └── testdb/
+│   │       └── testdb.go                               M1  # real PostgreSQL for tests
+│   ├── migrations/
+│   │   ├── embed.go                                    M1
+│   │   ├── 001_identity.up.sql                         M1
+│   │   ├── 001_identity.down.sql                       M1
+│   │   ├── 002_inventory.up.sql                        M1
+│   │   ├── 002_inventory.down.sql                      M1
+│   │   ├── 003_sales.up.sql                            M1  # no-double-booking constraint
+│   │   ├── 003_sales.down.sql                          M1
+│   │   ├── 004_billing.up.sql                          M1
+│   │   ├── 004_billing.down.sql                        M1
+│   │   ├── 005_operations.up.sql                       M1
+│   │   ├── 005_operations.down.sql                     M1
+│   │   ├── 006_row_level_security.up.sql               M1
+│   │   └── 006_row_level_security.down.sql             M1
+│   ├── go.mod                                          M1
+│   ├── go.sum                                          M1
+│   └── Dockerfile                                      M1
+├── frontend/
+│   ├── app/
+│   │   ├── app.vue                                     M5
+│   │   ├── error.vue                                   M5
+│   │   ├── assets/
+│   │   │   └── css/
+│   │   │       └── main.css                            M5
+│   │   ├── components/
+│   │   │   ├── map/
+│   │   │   │   └── SiteMap.vue                         M5  # map and detail drawer
+│   │   │   ├── sites/
+│   │   │   │   ├── SiteForm.vue                        M5
+│   │   │   │   ├── FaceForm.vue                        M5
+│   │   │   │   └── ImportPreview.vue                   M5
+│   │   │   ├── bookings/
+│   │   │   │   ├── AvailabilityFilters.vue             M5
+│   │   │   │   ├── AvailabilityList.vue                M5
+│   │   │   │   └── BookingForm.vue                     M5  # includes Convert to Hold
+│   │   │   ├── proposals/
+│   │   │   │   ├── ProposalForm.vue                    M5
+│   │   │   │   └── CpmBreakdown.vue                    M5
+│   │   │   ├── proofs/
+│   │   │   │   ├── ProofCapture.vue                    M6
+│   │   │   │   └── ProofReview.vue                     M6
+│   │   │   └── billing/
+│   │   │       ├── InvoiceLines.vue                    M6
+│   │   │       └── PayDialog.vue                       M6
+│   │   ├── composables/
+│   │   │   ├── useApi.ts                               M5
+│   │   │   ├── useAuth.ts                              M5
+│   │   │   └── useOfflineQueue.ts                      M6
+│   │   ├── layouts/
+│   │   │   ├── default.vue                             M5
+│   │   │   ├── auth.vue                                M5
+│   │   │   └── public.vue                              M5
+│   │   ├── middleware/
+│   │   │   ├── auth.global.ts                          M5
+│   │   │   └── permission.ts                           M5
+│   │   ├── pages/
+│   │   │   ├── index.vue                               M5  # dashboard
+│   │   │   ├── login.vue                               M5
+│   │   │   ├── register.vue                            M5
+│   │   │   ├── activate.vue                            M5
+│   │   │   ├── forgot-password.vue                     M5
+│   │   │   ├── reset-password.vue                      M5
+│   │   │   ├── sites/
+│   │   │   │   ├── index.vue                           M5
+│   │   │   │   ├── [id].vue                            M5
+│   │   │   │   └── import.vue                          M5
+│   │   │   ├── availability.vue                        M5
+│   │   │   ├── bookings/
+│   │   │   │   └── index.vue                           M5
+│   │   │   ├── proposals/
+│   │   │   │   └── index.vue                           M5
+│   │   │   ├── proofs/
+│   │   │   │   ├── capture.vue                         M6
+│   │   │   │   └── review.vue                          M6
+│   │   │   ├── billing/
+│   │   │   │   ├── index.vue                           M6
+│   │   │   │   └── [id].vue                            M6
+│   │   │   ├── team.vue                                M5
+│   │   │   └── p/
+│   │   │       └── [slug].vue                          M5
+│   │   ├── plugins/
+│   │   │   └── offline-sync.client.ts                  M6
+│   │   ├── utils/
+│   │   │   └── format.ts                               M5
+│   │   └── types/
+│   │       └── api.ts                                  M5  # generated from openapi.yaml
+│   ├── public/
+│   │   ├── favicon.ico                                 M5
+│   │   └── icons/
+│   │       ├── icon-192.png                            M6
+│   │       └── icon-512.png                            M6
+│   ├── nuxt.config.ts                                  M5  # static app, PWA
+│   ├── package.json                                    M5
+│   ├── package-lock.json                               M5
+│   ├── tsconfig.json                                   M5
+│   ├── eslint.config.mjs                               M5
+│   └── Dockerfile                                      M5  # static build served by Caddy
+├── deploy/
+│   ├── compose.yml                                     M7  # caddy, api, worker, migrate, db
+│   ├── compose.dev.yml                                 M1  # db and local storage
+│   ├── Caddyfile                                       M7  # static app, /api to Go
+│   ├── deploy.sh                                       M7  # back up, pull, migrate, restart, check
+│   ├── backup.sh                                       M7
+│   └── restore.sh                                      M7
+├── .dockerignore                                       M1
+├── .env.example                                        M1
+├── .gitignore                                          M1
+├── Makefile                                            M1  # run, migrate, seed, test, build
+└── README.md                                           M1
+
+Tiers: handler -> service -> store -> PostgreSQL (service also calls integration)
+M1-M7 = the milestone that completes each file (see the technical specification).
+
+File count by area
+  .github        2
+  api            1
+  backend       64
+  frontend      54
+  deploy         6
+  (root)         5
+  total        132
+
+File count by milestone
+  M1 Foundation                      32
+  M2 API: identity and inventory     16
+  M3 API: sales and proof            14
+  M4 API: billing and worker         10
+  M5 Frontend: core screens          42
+  M6 Frontend: proof and billing     12
+  M7 Go live                          6
+  total                             132

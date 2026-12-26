@@ -1,0 +1,161 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"os/signal"
+	"sort"
+	"syscall"
+	"time"
+
+	"github.com/codercollo/sonnar/backend/internal/config"
+	"github.com/codercollo/sonnar/backend/internal/db"
+	"github.com/codercollo/sonnar/backend/internal/handler"
+	"github.com/codercollo/sonnar/backend/migrations"
+)
+
+var version = "dev"
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+
+	subcmd := os.Args[1]
+	switch subcmd {
+	case "api":
+		runAPI()
+	case "migrate":
+		runMigrate()
+	case "seed":
+		runSeed()
+	case "worker":
+		// Stubbed for M2+ (worker runner and schedules).
+		fmt.Fprintln(os.Stderr, "worker subcommand is stubbed for M2+")
+		os.Exit(1)
+	default:
+		usage()
+		os.Exit(2)
+	}
+}
+
+func runAPI() {
+	cfg, err := config.Load(version)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
+		os.Exit(1)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := db.Open(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "db error: %v\n", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	ops := handler.NewOpsHandler(cfg.Env, cfg.Version, pool.Pool.Ping)
+	srv := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           handler.NewRouter(ops),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.ListenAndServe() }()
+
+	select {
+	case <-ctx.Done():
+		shutCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+	case err := <-errCh:
+		if err != nil && err != http.ErrServerClosed {
+			fmt.Fprintf(os.Stderr, "server error: %v\n", err)
+			os.Exit(1)
+		}
+	}
+}
+
+func runMigrate() {
+	dir := "up"
+	if len(os.Args) >= 3 {
+		dir = os.Args[2]
+	}
+	cfg, err := config.Load(version)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
+		os.Exit(1)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	pool, err := db.Open(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "db error: %v\n", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	pattern := "*.up.sql"
+	reverse := false
+	if dir == "down" {
+		pattern = "*.down.sql"
+		reverse = true
+	}
+	files, err := fs.Glob(migrations.FS, pattern)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "glob migrations: %v\n", err)
+		os.Exit(1)
+	}
+	sort.Strings(files)
+	if reverse {
+		for i, j := 0, len(files)-1; i < j; i, j = i+1, j-1 {
+			files[i], files[j] = files[j], files[i]
+		}
+	}
+	for _, f := range files {
+		b, err := migrations.FS.ReadFile(f)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "read %s: %v\n", f, err)
+			os.Exit(1)
+		}
+		if _, err := pool.Pool.Exec(ctx, string(b)); err != nil {
+			fmt.Fprintf(os.Stderr, "exec %s: %v\n", f, err)
+			os.Exit(1)
+		}
+	}
+}
+
+func runSeed() {
+	cfg, err := config.Load(version)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
+		os.Exit(1)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	pool, err := db.Open(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "db error: %v\n", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	res, err := db.SeedMockData(ctx, pool)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "seed error: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("seeded org_a=%s org_b=%s\n", res.OrgA, res.OrgB)
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: sonnar <api|worker|migrate|seed>")
+}

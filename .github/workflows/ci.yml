@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: sonnar_test
+          POSTGRES_USER: sonnar
+          POSTGRES_PASSWORD: sonnar_test_password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.0"
+          cache-dependency-path: backend/go.sum
+      - name: Check formatting
+        working-directory: backend
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        working-directory: backend
+        run: go vet ./...
+      - name: Test
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgres://sonnar:sonnar_test_password@localhost:5432/sonnar_test?sslmode=disable
+        run: go test -race -v ./...
+      - name: Build
+        working-directory: backend
+        run: go build -ldflags "-X main.version=${{ github.sha }}" -o /tmp/sonnar ./cmd/sonnar
+
+  frontend:
+    runs-on: ubuntu-latest
+    if: false # Skipped until M5 creates frontend/
+    steps:
+      - run: echo "Frontend CI deferred to M5"

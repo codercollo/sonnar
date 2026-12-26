@@ -1,0 +1,9 @@
+.env
+*.log
+/backend/tmp/
+/backend/bin/
+bin/
+dist/
+coverage.out
+.env
+*.test
