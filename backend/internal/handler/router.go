@@ -7,7 +7,12 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-func NewRouter(ops *OpsHandler, auth *AuthHandler, sessions middleware.SessionLookup) http.Handler {
+func NewRouter(
+	ops *OpsHandler,
+	auth *AuthHandler,
+	sites *SitesHandler,
+	sessions middleware.SessionLookup,
+) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -39,6 +44,24 @@ func NewRouter(ops *OpsHandler, auth *AuthHandler, sessions middleware.SessionLo
 				pr.Get("/me", auth.Me)
 			})
 		})
+
+		api.Route("/sites", func(sr chi.Router) {
+			sr.Use(middleware.RequireAuth(sessions, onAuthErr))
+			sr.Get("/", sites.ListSites)
+			sr.Post("/", sites.CreateSite)
+			sr.Get("/{id}", sites.GetSite)
+			sr.Patch("/{id}", sites.UpdateSite)
+			sr.Delete("/{id}", sites.DeleteSite)
+			sr.Get("/{id}/faces", sites.ListFaces)
+			sr.Post("/{id}/faces", sites.CreateFace)
+		})
+
+		api.Route("/faces", func(fr chi.Router) {
+			fr.Use(middleware.RequireAuth(sessions, onAuthErr))
+			fr.Patch("/{id}", sites.UpdateFace)
+		})
+
+		api.With(middleware.RequireAuth(sessions, onAuthErr)).Post("/imports/sites", sites.ImportSites)
 	})
 
 	return r

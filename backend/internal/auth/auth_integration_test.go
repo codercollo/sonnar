@@ -15,6 +15,8 @@ import (
 	"github.com/codercollo/sonnar/backend/internal/domain"
 	"github.com/codercollo/sonnar/backend/internal/handler"
 	"github.com/codercollo/sonnar/backend/internal/middleware"
+	"github.com/codercollo/sonnar/backend/internal/service"
+	"github.com/codercollo/sonnar/backend/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -35,7 +37,11 @@ func TestAuthLifecycleAndTenantIsolation(t *testing.T) {
 
 	authSvc := auth.NewService(pool)
 	ops := handler.NewOpsHandler("dev", "test", pool.Pool.Ping)
-	srv := httptest.NewServer(handler.NewRouter(ops, handler.NewAuthHandler(authSvc), authSvc))
+	invStore := store.NewInventoryStore(pool)
+	invSvc := service.NewInventoryService(invStore)
+	sitesHandler := handler.NewSitesHandler(invSvc)
+
+	srv := httptest.NewServer(handler.NewRouter(ops, handler.NewAuthHandler(authSvc), sitesHandler, authSvc))
 	defer srv.Close()
 
 	email := "dir-" + uuid.NewString()[:8] + "@sonnar.test"

@@ -1,9 +1,10 @@
-- Milestone: M1 Foundation
-- Status: GREEN_FLAG (verified locally; pushed to origin/main @ 42ffe39)
-- Files generated/mapped: 32 M1 files per project-structure.txt (no M2+ files added; worker stubbed; repo has 40 tracked files including docs/specs, results.txt, and context.md)
-- Dependencies: chi/v5, pgx/v5, google/uuid (go mod tidy completed; gofmt -l . and go vet ./... clean; go test -race -v ./... exits 0 with no \*\_test.go files yet)
+- Milestone: M2 Identity, Auth & Tenant Context
+- Status: GREEN_FLAG (verified locally; pushed to origin/main @ a074925)
+- Files generated/mapped: M1 foundation (40 tracked files @ 42ffe39) + M2 auth slice (12 files changed @ a074925: internal/auth/{service.go,password.go,auth_integration_test.go}, internal/domain/auth.go, internal/handler/{auth.go,respond.go,router.go}, internal/middleware/auth.go, cmd/sonnar/main.go, go.mod, go.sum, etc.; worker still stubbed)
+- Dependencies: chi/v5, pgx/v5, google/uuid, golang.org/x/crypto (go mod tidy completed; gofmt -l . and go vet ./... clean)
 - Config & Healthcheck: APP_ENV normalized to dev/staging/prod; GET /api/v1/healthcheck returns Alex Edwards system_info (environment, version) and DB ping status
-- DB & RLS: Migrations 001–006 applied on PostgreSQL 16 + PostGIS (deploy-db-1); seeded org_a and org_b idempotently; sonnar_app (rolsuper=f, rolbypassrls=f) verified with SET ROLE (empty app.org_id -> 0 rows, org_a -> 1 row); composite (org_id, id) FKs, FORCE RLS, and no_double_booking GIST constraint in schema
-- Endpoints: GET /api/v1/healthcheck only
-- Command outputs: docker compose up/ps/pg_isready, make migrate/seed, gofmt/vet/test, curl healthcheck (200 OK), psql RLS check, git init/add/commit/push
-- Remaining caveats: Raw SQL runner lacks migration-version tracking (re-running up hits 42P07 on existing tables); no_double_booking overlap rejection still needs a negative test in M2+
+- Auth & Tenant Context: Opaque SHA-256 hashed session/activation tokens, Argon2id password hashing, director-led registration + activation + login + logout + /api/v1/auth/me; WithTenantTx tenant isolation verified; TestAuthLifecycleAndTenantIsolation passing under -race
+- DB & RLS: Migrations 001–006 applied on PostgreSQL 16 + PostGIS (deploy-db-1); seeded org_a and org_b idempotently; sonnar_app (rolsuper=f, rolbypassrls=f) verified with SET ROLE; composite (org_id, id) FKs, FORCE RLS, and no_double_booking GIST constraint in schema
+- Endpoints: GET /api/v1/healthcheck, POST /api/v1/auth/{register,activate,login,logout}, GET /api/v1/auth/me
+- Command outputs: docker compose up/ps/pg_isready, make migrate/seed, gofmt/vet/test (-race), curl healthcheck & auth smoke checks, psql RLS check, git commit/push (42ffe39 -> a074925)
+- Remaining caveats: Raw SQL runner lacks migration-version tracking (re-running up hits 42P07 on existing tables); Register does not yet dispatch/return the raw activation token (outbox/mailer pending); no_double_booking overlap rejection still needs a negative test; check for any lingering :8080 process before starting API

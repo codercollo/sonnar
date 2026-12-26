@@ -55,6 +55,9 @@ func (p *Pool) WithTenantTx(ctx context.Context, orgID uuid.UUID, fn func(ctx co
 	if _, err := tx.Exec(ctx, `SELECT set_config('app.org_id', $1, true)`, orgID.String()); err != nil {
 		return fmt.Errorf("set app.org_id: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `SET LOCAL ROLE sonnar_app`); err != nil {
+		return fmt.Errorf("set role sonnar_app: %w", err)
+	}
 	if err := fn(ctx, tx); err != nil {
 		return err
 	}

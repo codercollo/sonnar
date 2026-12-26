@@ -15,6 +15,8 @@ import (
 	"github.com/codercollo/sonnar/backend/internal/config"
 	"github.com/codercollo/sonnar/backend/internal/db"
 	"github.com/codercollo/sonnar/backend/internal/handler"
+	"github.com/codercollo/sonnar/backend/internal/service"
+	"github.com/codercollo/sonnar/backend/internal/store"
 	"github.com/codercollo/sonnar/backend/migrations"
 )
 
@@ -62,10 +64,15 @@ func runAPI() {
 
 	authSvc := auth.NewService(pool)
 	authHandler := handler.NewAuthHandler(authSvc)
+
+	invStore := store.NewInventoryStore(pool)
+	invSvc := service.NewInventoryService(invStore)
+	sitesHandler := handler.NewSitesHandler(invSvc)
+
 	ops := handler.NewOpsHandler(cfg.Env, cfg.Version, pool.Pool.Ping)
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           handler.NewRouter(ops, authHandler, authSvc),
+		Handler:           handler.NewRouter(ops, authHandler, sitesHandler, authSvc),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errCh := make(chan error, 1)
