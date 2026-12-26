@@ -55,8 +55,8 @@ func TestSalesBookingOverlapTenantIsolationAndProofIdempotency(t *testing.T) {
 	}
 
 	err = pool.Pool.QueryRow(ctx, `
-		INSERT INTO users (org_id, email, name, password_hash, status)
-		VALUES ($1, $2, 'Ops User', 'hash', 'active')
+		INSERT INTO users (org_id, email, name, password_hash, role, activated_at)
+		VALUES ($1, $2, 'Ops User', 'hash', 'operations', now())
 		RETURNING id
 	`, orgA, "ops-"+tag+"@sonnar.test").Scan(&userA)
 	if err != nil {
@@ -66,15 +66,15 @@ func TestSalesBookingOverlapTenantIsolationAndProofIdempotency(t *testing.T) {
 	err = pool.WithTenantTx(ctx, orgA, func(ctx context.Context, tx pgx.Tx) error {
 		var siteID uuid.UUID
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO sites (org_id, name, position)
+			INSERT INTO sites (org_id, name, location)
 			VALUES ($1, 'Uhuru Hwy Site', ST_SetSRID(ST_MakePoint(36.8219, -1.2921), 4326)::geography)
 			RETURNING id
 		`, orgA).Scan(&siteID); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `
-			INSERT INTO faces (org_id, site_id, code, orientation, width_m, height_m, status)
-			VALUES ($1, $2, 'F-01', 'North', 12, 6, 'active')
+			INSERT INTO faces (org_id, site_id, code, type, facing, width_m, height_m, rate_kes)
+			VALUES ($1, $2, 'F-01', 'billboard', 'North', 12, 6, 250000)
 			RETURNING id
 		`, orgA, siteID).Scan(&faceA)
 	})
