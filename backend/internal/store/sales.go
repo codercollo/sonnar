@@ -294,3 +294,186 @@ func (s *SalesStore) CreateProof(ctx context.Context, p domain.Proof) (domain.Pr
 	}
 	return out, nil
 }
+
+func (s *SalesStore) ListProposals(ctx context.Context, orgID uuid.UUID) ([]domain.Proposal, error) {
+	out := []domain.Proposal{}
+	err := s.db.WithTenantTx(ctx, orgID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT id, org_id, client_id, slug, lower(period), upper(period), created_by, created_at, revoked_at
+			FROM proposals
+			WHERE org_id = $1
+			ORDER BY created_at DESC`, orgID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p domain.Proposal
+			if err := rows.Scan(&p.ID, &p.OrgID, &p.ClientID, &p.Slug, &p.PeriodStart, &p.PeriodEnd, &p.CreatedBy, &p.CreatedAt, &p.RevokedAt); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list proposals: %w", err)
+	}
+	return out, nil
+}
+
+func (s *SalesStore) RevokeProposal(ctx context.Context, orgID, proposalID uuid.UUID) error {
+	err := s.db.WithTenantTx(ctx, orgID, func(ctx context.Context, tx pgx.Tx) error {
+		ct, err := tx.Exec(ctx, `
+			UPDATE proposals
+			SET revoked_at = now()
+			WHERE org_id = $1 AND id = $2 AND revoked_at IS NULL`, orgID, proposalID)
+		if err != nil {
+			return err
+		}
+		if ct.RowsAffected() == 0 {
+			return domain.ErrNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("revoke proposal: %w", err)
+	}
+	return nil
+}
+
+func (s *SalesStore) ReviewProof(ctx context.Context, orgID, proofID uuid.UUID, version int, reviewerID uuid.UUID, status domain.ProofStatus) (domain.Proof, error) {
+	var p domain.Proof
+	err := s.db.WithTenantTx(ctx, orgID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			UPDATE proofs
+			SET status = $5, reviewed_by = $4, reviewed_at = now(), version = version + 1
+			WHERE org_id = $1 AND id = $2 AND version = $3 AND status = 'pending'
+			RETURNING id, org_id, booking_id, face_id, client_uuid, object_key, captured_at, uploaded_at,
+			          ST_Y(position::geometry), ST_X(position::geometry), accuracy_m, distance_m,
+			          flagged, status, submitted_by, reviewed_by, reviewed_at, version`,
+			orgID, proofID, version, reviewerID, status,
+		).Scan(
+			&p.ID, &p.OrgID, &p.BookingID, &p.FaceID, &p.ClientUUID, &p.ObjectKey, &p.CapturedAt, &p.UploadedAt,
+			&p.Latitude, &p.Longitude, &p.AccuracyM, &p.DistanceM,
+			&p.Flagged, &p.Status, &p.SubmittedBy, &p.ReviewedBy, &p.ReviewedAt, &p.Version,
+		)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrConflict
+		}
+		return err
+	})
+	if err != nil {
+		return domain.Proof{}, fmt.Errorf("review proof: %w", err)
+	}
+	return p, nil
+}
+
+func (s *SalesStore) GetSharedProposalBySlug(ctx context.Context, slug string) (domain.Proposal, error) {
+	var orgID uuid.UUID
+	var revokedAt *time.Time
+	err := s.db.Pool.QueryRow(ctx, `
+		SELECT org_id, revoked_at
+		FROM proposals
+		WHERE slug = $1
+	`, slug).Scan(&orgID, &revokedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Proposal{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Proposal{}, fmt.Errorf("lookup shared proposal org: %w", err)
+	}
+	if revokedAt != nil {
+		return domain.Proposal{}, domain.ErrNotFound
+	}
+
+	var out domain.Proposal
+	err = s.db.WithTenantTx(ctx, orgID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			SELECT id, org_id, client_id, slug, lower(period), upper(period), created_by, created_at, revoked_at
+			FROM proposals
+			WHERE slug = $1 AND revoked_at IS NULL
+		`, slug).Scan(
+			&out.ID, &out.OrgID, &out.ClientID, &out.Slug,
+			&out.PeriodStart, &out.PeriodEnd, &out.CreatedBy, &out.CreatedAt, &out.RevokedAt,
+		)
+		if err != nil {
+			return err
+		}
+
+		rows, err := tx.Query(ctx, `
+			SELECT org_id, proposal_id, face_id, media_kes, production_kes, other_kes, snapshot
+			FROM proposal_items
+			WHERE proposal_id = $1
+		`, out.ID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		out.Items = make([]domain.ProposalItem, 0)
+		for rows.Next() {
+			var item domain.ProposalItem
+			if err := rows.Scan(
+				&item.OrgID, &item.ProposalID, &item.FaceID,
+				&item.MediaKES, &item.ProductionKES, &item.OtherKES, &item.Snapshot,
+			); err != nil {
+				return err
+			}
+			out.Items = append(out.Items, item)
+		}
+		return rows.Err()
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Proposal{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Proposal{}, fmt.Errorf("get shared proposal: %w", err)
+	}
+	return out, nil
+}
+
+func (s *SalesStore) ListProofs(ctx context.Context, orgID uuid.UUID, status domain.ProofStatus) ([]domain.Proof, error) {
+	out := []domain.Proof{}
+	err := s.db.WithTenantTx(ctx, orgID, func(ctx context.Context, tx pgx.Tx) error {
+		query := `
+			SELECT id, org_id, booking_id, face_id, client_uuid, object_key,
+			       captured_at, uploaded_at,
+			       ST_Y(position::geometry), ST_X(position::geometry),
+			       accuracy_m, distance_m, flagged, status,
+			       submitted_by, reviewed_by, reviewed_at, version
+			FROM proofs
+		`
+		var rows pgx.Rows
+		var err error
+		if status != "" {
+			query += ` WHERE status = $1 ORDER BY captured_at DESC`
+			rows, err = tx.Query(ctx, query, status)
+		} else {
+			query += ` ORDER BY captured_at DESC`
+			rows, err = tx.Query(ctx, query)
+		}
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var p domain.Proof
+			if err := rows.Scan(
+				&p.ID, &p.OrgID, &p.BookingID, &p.FaceID, &p.ClientUUID, &p.ObjectKey,
+				&p.CapturedAt, &p.UploadedAt, &p.Latitude, &p.Longitude,
+				&p.AccuracyM, &p.DistanceM, &p.Flagged, &p.Status,
+				&p.SubmittedBy, &p.ReviewedBy, &p.ReviewedAt, &p.Version,
+			); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list proofs: %w", err)
+	}
+	return out, nil
+}

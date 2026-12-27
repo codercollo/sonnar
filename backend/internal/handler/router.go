@@ -80,6 +80,25 @@ func NewRouter(
 			br.With(middleware.RequirePermission("proofs:write", onAuthErr)).Post("/{id}/proofs", sales.SubmitProof)
 		})
 
+		api.Route("/proposals", func(pr chi.Router) {
+			pr.Use(middleware.RequireAuth(sessions, onAuthErr))
+			pr.With(middleware.RequirePermission("bookings:read", onAuthErr)).Get("/", sales.ListProposals)
+			pr.With(middleware.RequirePermission("proposals:write", onAuthErr)).Post("/", sales.CreateProposal)
+			pr.With(middleware.RequirePermission("proposals:write", onAuthErr)).Delete("/{id}", sales.RevokeProposal)
+		})
+		api.Get("/shared/{slug}", sales.GetSharedProposal)
+
+		api.Route("/proofs", func(pr chi.Router) {
+			pr.Use(middleware.RequireAuth(sessions, onAuthErr))
+			pr.With(middleware.RequirePermission("proofs:approve", onAuthErr)).Get("/", sales.ListProofs)
+			pr.With(middleware.RequirePermission("proofs:approve", onAuthErr)).Patch("/{id}", sales.ReviewProof)
+		})
+
+		api.With(
+			middleware.RequireAuth(sessions, onAuthErr),
+			middleware.RequirePermission("proofs:write", onAuthErr),
+		).Post("/uploads", sales.CreateUploadURL)
+
 		api.With(
 			middleware.RequireAuth(sessions, onAuthErr),
 			middleware.RequirePermission("bookings:read", onAuthErr),

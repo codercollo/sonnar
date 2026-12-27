@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -19,6 +20,11 @@ type SalesRepo interface {
 	TransitionBooking(ctx context.Context, orgID, bookingID uuid.UUID, expectedVersion int, nextStatus domain.BookingStatus) (domain.Booking, error)
 	ListAvailability(ctx context.Context, orgID, faceID uuid.UUID, from, to time.Time) ([]domain.Booking, error)
 	CreateProof(ctx context.Context, p domain.Proof) (domain.Proof, error)
+	GetSharedProposalBySlug(ctx context.Context, slug string) (domain.Proposal, error)
+	ListProposals(ctx context.Context, orgID uuid.UUID) ([]domain.Proposal, error)
+	RevokeProposal(ctx context.Context, orgID, proposalID uuid.UUID) error
+	ListProofs(ctx context.Context, orgID uuid.UUID, status domain.ProofStatus) ([]domain.Proof, error)
+	ReviewProof(ctx context.Context, orgID, proofID uuid.UUID, version int, reviewerID uuid.UUID, status domain.ProofStatus) (domain.Proof, error)
 }
 
 type SalesService struct {
@@ -98,4 +104,44 @@ func (s *SalesService) SubmitProof(ctx context.Context, p domain.Proof) (domain.
 		return domain.Proof{}, fmt.Errorf("%w: invalid proof payload", domain.ErrValidation)
 	}
 	return s.repo.CreateProof(ctx, p)
+}
+
+func (s *SalesService) ListProposals(ctx context.Context, orgID uuid.UUID) ([]domain.Proposal, error) {
+	return s.repo.ListProposals(ctx, orgID)
+}
+
+func (s *SalesService) CreateProposal(ctx context.Context, p domain.Proposal) (domain.Proposal, error) {
+	return s.repo.CreateProposal(ctx, p)
+}
+
+func (s *SalesService) RevokeProposal(ctx context.Context, orgID, proposalID uuid.UUID) error {
+	return s.repo.RevokeProposal(ctx, orgID, proposalID)
+}
+
+func (s *SalesService) ListProofs(ctx context.Context, orgID uuid.UUID, status domain.ProofStatus) ([]domain.Proof, error) {
+	return s.repo.ListProofs(ctx, orgID, status)
+}
+
+func (s *SalesService) ReviewProof(ctx context.Context, orgID, proofID uuid.UUID, version int, reviewerID uuid.UUID, status domain.ProofStatus) (domain.Proof, error) {
+	return s.repo.ReviewProof(ctx, orgID, proofID, version, reviewerID, status)
+}
+
+type UploadDescriptor struct {
+	ObjectKey string `json:"object_key"`
+	UploadURL string `json:"upload_url"`
+	ExpiresIn int    `json:"expires_in_seconds"`
+}
+
+func (s *SalesService) GetSharedProposal(ctx context.Context, slug string) (domain.Proposal, error) {
+	return s.repo.GetSharedProposalBySlug(ctx, slug)
+}
+
+func (s *SalesService) CreateUploadURL(ctx context.Context, orgID uuid.UUID, filename, contentType string) (UploadDescriptor, error) {
+	ext := filepath.Ext(filename)
+	key := fmt.Sprintf("proofs/%s/%s%s", orgID, uuid.NewString(), ext)
+	return UploadDescriptor{
+		ObjectKey: key,
+		UploadURL: fmt.Sprintf("/api/v1/uploads/%s", key),
+		ExpiresIn: 900,
+	}, nil
 }
