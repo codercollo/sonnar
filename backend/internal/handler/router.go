@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/codercollo/sonnar/backend/internal/db"
@@ -14,19 +15,11 @@ func NewRouter(
 	auth *AuthHandler,
 	sites *SitesHandler,
 	sales *SalesHandler,
+	billing *BillingHandler,
 	sessions middleware.SessionLookup,
 ) http.Handler {
 	r := chi.NewRouter()
-	r.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			defer func() {
-				if rec := recover(); rec != nil {
-					WriteError(w, http.StatusInternalServerError, "internal_error", "unexpected error", nil)
-				}
-			}()
-			next.ServeHTTP(w, req)
-		})
-	})
+	r.Use(middleware.Recover(slog.Default()))
 
 	onAuthErr := func(w http.ResponseWriter, _ *http.Request, err error) {
 		MapDomainError(w, err)
@@ -93,6 +86,15 @@ func NewRouter(
 			pr.With(middleware.RequirePermission("proofs:approve", onAuthErr)).Get("/", sales.ListProofs)
 			pr.With(middleware.RequirePermission("proofs:approve", onAuthErr)).Patch("/{id}", sales.ReviewProof)
 		})
+
+		api.Route("/billing", func(blr chi.Router) {
+			blr.Use(middleware.RequireAuth(sessions, onAuthErr))
+			blr.With(middleware.RequirePermission("bookings:read", onAuthErr)).Get("/invoices/{id}/lines", billing.ExportInvoiceLines)
+			blr.With(middleware.RequirePermission("bookings:write", onAuthErr)).Post("/invoices/{id}/pay", billing.PayInvoice)
+		})
+
+		// Unauthenticated PayHero callback; idempotency is enforced by body_hash in payment_events.
+		api.Post("/webhooks/payhero", billing.PayHeroWebhook)
 
 		api.With(
 			middleware.RequireAuth(sessions, onAuthErr),

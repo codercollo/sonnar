@@ -15,6 +15,7 @@ import (
 	"github.com/codercollo/sonnar/backend/internal/domain"
 	"github.com/codercollo/sonnar/backend/internal/handler"
 	"github.com/codercollo/sonnar/backend/internal/middleware"
+	"github.com/codercollo/sonnar/backend/internal/payhero"
 	"github.com/codercollo/sonnar/backend/internal/service"
 	"github.com/codercollo/sonnar/backend/internal/store"
 	"github.com/google/uuid"
@@ -45,12 +46,36 @@ func TestAuthLifecycleAndTenantIsolation(t *testing.T) {
 	salesSvc := service.NewSalesService(salesStore)
 	salesHandler := handler.NewSalesHandler(salesSvc)
 
+	billingStore := store.NewBillingStore(pool)
+	phClient := payhero.NewClient(payhero.Config{
+		BaseURL: "https://backend.payhero.co.ke",
+		Timeout: 5 * time.Second,
+	})
+	midCap := int64(35_000)
+	largeCap := int64(50_000)
+	billingSvc := service.NewBillingService(
+		billingStore,
+		phClient,
+		0,
+		"https://example.invalid/webhooks/payhero",
+		domain.LadderPolicy{
+			RateKES:       200,
+			SmallFloorKES: 5_000,
+			MidFloorKES:   7_500,
+			MidCapKES:     &midCap,
+			LargeFloorKES: 40_000,
+			LargeCapKES:   &largeCap,
+		},
+	)
+	billingHandler := handler.NewBillingHandler(billingSvc)
+
 	srv := httptest.NewServer(handler.NewRouter(
 		pool,
 		ops,
 		handler.NewAuthHandler(authSvc),
 		sitesHandler,
 		salesHandler,
+		billingHandler,
 		authSvc,
 	))
 	defer srv.Close()

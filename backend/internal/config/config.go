@@ -9,20 +9,23 @@ import (
 )
 
 type Config struct {
-	Env            string
-	Version        string
-	HTTPAddr       string
-	DatabaseURL    string
-	DBMaxConns     int32
-	TrialDays      int
-	BillingRateKES int64
-	SmallFloorKES  int64
-	SmallCapKES    *int64
-	MidFloorKES    int64
-	MidCapKES      *int64
-	LargeFloorKES  int64
-	LargeCapKES    *int64
-	PayHeroBaseURL string
+	Env                  string
+	Version              string
+	HTTPAddr             string
+	DatabaseURL          string
+	DBMaxConns           int32
+	TrialDays            int
+	BillingRateKES       int64
+	BillingSmallFloorKES int64
+	BillingSmallCapKES   *int64
+	BillingMidFloorKES   int64
+	BillingMidCapKES     *int64
+	BillingLargeFloorKES int64
+	BillingLargeCapKES   *int64
+	PayHeroBaseURL       string
+	PayHeroAuthToken     string
+	PayHeroChannelID     int64
+	PayHeroCallbackURL   string
 }
 
 func Load(version string) (Config, error) {
@@ -33,17 +36,21 @@ func Load(version string) (Config, error) {
 	}
 
 	cfg := Config{
-		Env:            env,
-		Version:        version,
-		HTTPAddr:       getEnv("HTTP_ADDR", ":8080"),
-		DatabaseURL:    os.Getenv("DATABASE_URL"),
-		DBMaxConns:     16,
-		TrialDays:      30,
-		BillingRateKES: 200,
-		SmallFloorKES:  5000,
-		MidFloorKES:    7500,
-		LargeFloorKES:  7500,
-		PayHeroBaseURL: getEnv("PAYHERO_BASE_URL", "https://backend.payhero.co.ke"),
+		Env:                  env,
+		Version:              version,
+		HTTPAddr:             getEnv("HTTP_ADDR", ":8080"),
+		DatabaseURL:          os.Getenv("DATABASE_URL"),
+		DBMaxConns:           16,
+		TrialDays:            30,
+		BillingRateKES:       200,
+		BillingSmallFloorKES: 5000,
+		BillingMidFloorKES:   7500,
+		BillingMidCapKES:     int64Ptr(35000),
+		BillingLargeFloorKES: 40000,
+		BillingLargeCapKES:   int64Ptr(50000),
+		PayHeroBaseURL:       getEnv("PAYHERO_BASE_URL", "https://backend.payhero.co.ke"),
+		PayHeroAuthToken:     strings.TrimSpace(os.Getenv("PAYHERO_AUTH_TOKEN")),
+		PayHeroCallbackURL:   strings.TrimSpace(os.Getenv("PAYHERO_CALLBACK_URL")),
 	}
 
 	if v := os.Getenv("DB_MAX_CONNS"); v != "" {
@@ -65,30 +72,37 @@ func Load(version string) (Config, error) {
 			return Config{}, errors.New("invalid BILLING_RATE_KES")
 		}
 	}
-
-	cfg.SmallFloorKES, err = parseFloor("BILLING_SMALL_FLOOR_KES", cfg.SmallFloorKES)
-	if err != nil {
-		return Config{}, err
-	}
-	cfg.SmallCapKES, err = parseOptionalCap("BILLING_SMALL_CAP_KES", int64Ptr(35000))
-	if err != nil {
-		return Config{}, err
+	if v := strings.TrimSpace(os.Getenv("PAYHERO_CHANNEL_ID")); v != "" {
+		ch, e := strconv.ParseInt(v, 10, 64)
+		if e != nil || ch <= 0 {
+			return Config{}, errors.New("invalid PAYHERO_CHANNEL_ID")
+		}
+		cfg.PayHeroChannelID = ch
 	}
 
-	cfg.MidFloorKES, err = parseFloor("BILLING_MID_FLOOR_KES", cfg.MidFloorKES)
+	cfg.BillingSmallFloorKES, err = parseFloor("BILLING_SMALL_FLOOR_KES", cfg.BillingSmallFloorKES)
 	if err != nil {
 		return Config{}, err
 	}
-	cfg.MidCapKES, err = parseOptionalCap("BILLING_MID_CAP_KES", int64Ptr(35000))
+	cfg.BillingSmallCapKES, err = parseOptionalCap("BILLING_SMALL_CAP_KES", cfg.BillingSmallCapKES)
 	if err != nil {
 		return Config{}, err
 	}
 
-	cfg.LargeFloorKES, err = parseFloor("BILLING_LARGE_FLOOR_KES", cfg.LargeFloorKES)
+	cfg.BillingMidFloorKES, err = parseFloor("BILLING_MID_FLOOR_KES", cfg.BillingMidFloorKES)
 	if err != nil {
 		return Config{}, err
 	}
-	cfg.LargeCapKES, err = parseOptionalCap("BILLING_LARGE_CAP_KES", nil)
+	cfg.BillingMidCapKES, err = parseOptionalCap("BILLING_MID_CAP_KES", cfg.BillingMidCapKES)
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg.BillingLargeFloorKES, err = parseFloor("BILLING_LARGE_FLOOR_KES", cfg.BillingLargeFloorKES)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.BillingLargeCapKES, err = parseOptionalCap("BILLING_LARGE_CAP_KES", cfg.BillingLargeCapKES)
 	if err != nil {
 		return Config{}, err
 	}
@@ -96,17 +110,22 @@ func Load(version string) (Config, error) {
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")
 	}
-	if err := validateTier("small", cfg.SmallFloorKES, cfg.SmallCapKES); err != nil {
+	if err := validateTier("small", cfg.BillingSmallFloorKES, cfg.BillingSmallCapKES); err != nil {
 		return Config{}, err
 	}
-	if err := validateTier("mid", cfg.MidFloorKES, cfg.MidCapKES); err != nil {
+	if err := validateTier("mid", cfg.BillingMidFloorKES, cfg.BillingMidCapKES); err != nil {
 		return Config{}, err
 	}
-	if err := validateTier("large", cfg.LargeFloorKES, cfg.LargeCapKES); err != nil {
+	if err := validateTier("large", cfg.BillingLargeFloorKES, cfg.BillingLargeCapKES); err != nil {
 		return Config{}, err
 	}
-	if cfg.Env == "prod" && strings.Contains(strings.ToLower(cfg.PayHeroBaseURL), "mock") {
-		return Config{}, errors.New("prod cannot use mock PayHero URL")
+	if cfg.Env == "prod" {
+		if strings.Contains(strings.ToLower(cfg.PayHeroBaseURL), "mock") {
+			return Config{}, errors.New("prod cannot use mock PayHero URL")
+		}
+		if cfg.PayHeroAuthToken == "" || cfg.PayHeroChannelID == 0 || cfg.PayHeroCallbackURL == "" {
+			return Config{}, errors.New("PAYHERO_AUTH_TOKEN, PAYHERO_CHANNEL_ID, and PAYHERO_CALLBACK_URL are required in prod")
+		}
 	}
 	return cfg, nil
 }

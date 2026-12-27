@@ -15,7 +15,9 @@ import (
 	"github.com/codercollo/sonnar/backend/internal/auth"
 	"github.com/codercollo/sonnar/backend/internal/config"
 	"github.com/codercollo/sonnar/backend/internal/db"
+	"github.com/codercollo/sonnar/backend/internal/domain"
 	"github.com/codercollo/sonnar/backend/internal/handler"
+	"github.com/codercollo/sonnar/backend/internal/payhero"
 	"github.com/codercollo/sonnar/backend/internal/service"
 	"github.com/codercollo/sonnar/backend/internal/store"
 	"github.com/codercollo/sonnar/backend/migrations"
@@ -74,17 +76,54 @@ func runAPI() {
 	salesSvc := service.NewSalesService(salesStore)
 	salesHandler := handler.NewSalesHandler(salesSvc)
 
-	opsHandler := handler.NewOpsHandler(cfg.Env, cfg.Version, pool.Pool.Ping)
-	r := handler.NewRouter(pool, opsHandler, authHandler, sitesHandler, salesHandler, authSvc)
+	billingStore := store.NewBillingStore(pool)
+	// Swap these env reads for typed config.Load fields once added to internal/config.
+	baseURL := os.Getenv("PAYHERO_BASE_URL")
+	if baseURL == "" {
+		baseURL = "https://backend.payhero.co.ke"
+	}
+	phClient := payhero.NewClient(payhero.Config{
+		BaseURL:    baseURL,
+		BasicToken: os.Getenv("PAYHERO_AUTH_TOKEN"),
+		Timeout:    10 * time.Second,
+	})
 
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	var channelID int64
+	_, _ = fmt.Sscanf(os.Getenv("PAYHERO_CHANNEL_ID"), "%d", &channelID)
+	midCap := int64(35_000)
+	largeCap := int64(50_000)
+	policy := domain.LadderPolicy{
+		RateKES:       200,
+		SmallFloorKES: 5_000,
+		MidFloorKES:   7_500,
+		MidCapKES:     &midCap,
+		LargeFloorKES: 40_000,
+		LargeCapKES:   &largeCap,
+	}
+	billingSvc := service.NewBillingService(
+		billingStore,
+		phClient,
+		channelID,
+		os.Getenv("PAYHERO_CALLBACK_URL"),
+		policy,
+	)
+	billingHandler := handler.NewBillingHandler(billingSvc)
+
+	opsHandler := handler.NewOpsHandler(cfg.Env, cfg.Version, pool.Pool.Ping)
+	r := handler.NewRouter(pool, opsHandler, authHandler, sitesHandler, salesHandler, billingHandler, authSvc)
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
 	slog.SetDefault(logger)
 
-	logger.Info("starting sonnar api", "addr", cfg.HTTPAddr, "env", cfg.Env, "version", cfg.Version)
 	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           r,
-		ReadHeaderTimeout: 10 * time.Second,
+		Addr:         cfg.HTTPAddr,
+		Handler:      r,
+		ErrorLog:     slog.NewLogLogger(logger.Handler(), slog.LevelError),
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 30 * time.Second,
+		IdleTimeout:  60 * time.Second,
 	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
