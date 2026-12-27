@@ -1,0 +1,61 @@
+# Sonnar UI/UX Design Tokens (M5)
+# Inspired by: deep indigo navigation rail, crisp card elevation, map-first inventory pins,
+# photo face cards with compact CTAs, and high-legibility proposal/contract tables.
+
+[color]
+bg.canvas = #f4f6fb
+bg.surface = #ffffff
+bg.subtle = #eef2f7
+bg.rail = #242b6b
+bg.rail_hover = #2f3885
+bg.rail_active = #3b46a8
+
+text.primary = #0f172a
+text.secondary = #475569
+text.muted = #64748b
+text.inverse = #ffffff
+text.on_accent = #ffffff
+
+border.subtle = #e2e8f0
+border.strong = #cbd5e1
+
+accent.primary = #3b46a8
+accent.primary_hover = #2f3885
+accent.secondary = #0e7490
+
+status.free = #0f766e
+status.held = #b45309
+status.booked = #1d4ed8
+status.awaiting_proof = #c2410c
+status.live = #15803d
+status.conflict = #b91c1c
+
+[typography]
+font.sans = "Inter", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif
+font.mono = "JetBrains Mono", ui-monospace, SFMono-Regular, monospace
+size.xs = 0.75rem
+size.sm = 0.875rem
+size.base = 1rem
+size.lg = 1.125rem
+size.xl = 1.5rem
+tabular_nums = true
+
+[radius]
+card = 12px
+control = 8px
+pill = 9999px
+
+[shadow]
+card = 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 18px rgba(36, 43, 107, 0.04)
+drawer = -8px 0 28px rgba(15, 23, 42, 0.12)
+
+[layout]
+rail.width = 240px
+container.max = 1280px
+proposal.max = 960px
+grid.gap = 20px
+
+[ux_rules]
+- Public shared proposal (/p/[slug]) has NO auth shell, NO Convert to Hold button, and NO e-signature.
+- Error surfaces map ApiErrorDetail (code, message, fields) without exposing stack traces or SQL/DB internals.
+- Money renders as integer KES; dates render in Africa/Nairobi.

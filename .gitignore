@@ -8,3 +8,4 @@ coverage.out
 .env
 *.test
 * text=auto eol=lf
+/frontend/logins.txt
